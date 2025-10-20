@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matrix Splitter</title>
+    <style>
+        /*styling for the body and fonts */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f0f2f5;
+            color: #333;
+            margin: 0;
+            padding: 2rem;
+            user-select: none;
+        }
+
+        /* Main container for layout */
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 40px;
+            justify-content: center;
+            width: 100%;
+        }
+
+        /* Styling for instruction and reference */
+        .info {
+            max-width: 600px;
+            text-align: center;
+            margin-bottom: 2rem;
+            padding: 1rem;
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+        }
+
+        h1 {
+            color: #1a1a1a;
+            margin-bottom: 0.5rem;
+        }
+
+        p {
+            line-height: 1.6;
+            margin: 0.5rem 0;
+        }
+
+        code {
+            background-color: #e2e8f0;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        /* Styling for matrix containers */
+        .matrix-area,
+        .split-matrices-area {
+            padding: 20px;
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        #split-matrices-target {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            min-height: 100px;
+            align-items: center;
+        }
+
+        .matrix-title {
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: #555;
+        }
+
+        /* Matrix Grid */
+        .matrix-grid {
+            display: grid;
+            gap: 2px;
+            position: relative;
+        }
+        
+        .cell {
+            width: 20px;
+            height: 20px;
+            border-radius: 3px;
+            background-color: #ccc; /* Default color */
+            transition: background-color 0.3s ease;
+        }
+
+        /* selected cells during drag */
+        .cell.selected {
+            background-color: #007bff !important;
+        }
+
+        /* cells that have been split from the main matrix */
+        .cell.split {
+            background-color: #e9ecef !important;
+        }
+        
+        /* selection rectangle */
+        #selection-rect {
+            position: absolute;
+            background-color: rgba(0, 123, 255, 0.2);
+            border: 1px dashed #007bff;
+            display: none;
+        }
+
+        /* text when no matrices have been split */
+        #split-placeholder {
+             color: #999;
+             font-style: italic;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="info">
+        <h1>Matrix Splitter</h1>
+        <p>This is an example of a <strong>Direct Manipulation Interface</strong>. No buttons or menus are used.</p>
+        <p><strong>Instructions:</strong> To split the main matrix, <code>click and drag</code> your mouse over a group of cells. When you release the mouse, the selected cells will be "cut" from the original matrix and will appear as a new, smaller matrix on the right.</p>
+        <p><small><strong>Reference:</strong> This selection technique is inspired by the "brushing" interactions common in data visualization tools. The concept aligns with the principles discussed in "Direct Manipulation Interfaces" by Hutchins, Hollan, and Norman.</small></p>
+    </div>
+
+    <div class="container">
+        <!-- main 20x25 matrix -->
+        <div class="matrix-area">
+            <div class="matrix-title">Main Matrix (20 x 25)</div>
+            <div id="main-matrix-container" class="matrix-grid">
+            </div>
+        </div>
+        
+        <!-- smaller matrices created by splitting -->
+        <div class="split-matrices-area">
+            <div class="matrix-title">Split Matrices</div>
+            <div id="split-matrices-target">
+                <div id="split-placeholder">Split matrices will appear here</div>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        const ROWS = 20;
+        const COLS = 25;
+
+        const mainMatrixContainer = document.getElementById('main-matrix-container');
+        const splitMatricesTarget = document.getElementById('split-matrices-target');
+        let isSelecting = false;
+        let startX, startY;
+        let selectionRect = null;
+        let allCells = []; // Array to hold all cell elements
+
+        //generate random color
+        function getRandomColor() {
+            const hue = Math.floor(Math.random() * 360);
+            return `hsl(${hue}, 70%, 75%)`;
+        }
+        
+        // Create  main matrix 
+        function createMainMatrix() {
+            mainMatrixContainer.style.gridTemplateColumns = `repeat(${COLS}, 20px)`;
+            
+            // Create selection rectangle and add to container
+            selectionRect = document.createElement('div');
+            selectionRect.id = 'selection-rect';
+            mainMatrixContainer.appendChild(selectionRect);
+
+            // Create cell and add to grid
+            for (let i = 0; i < ROWS; i++) {
+                for (let j = 0; j < COLS; j++) {
+                    const cell = document.createElement('div');
+                    cell.classList.add('cell');
+                    // Store position on the element
+                    cell.dataset.row = i;
+                    cell.dataset.col = j;
+                    cell.dataset.isSplit = 'false';
+                    cell.style.backgroundColor = getRandomColor();
+                    mainMatrixContainer.appendChild(cell);
+                    allCells.push(cell); // Keep track of cells
+                }
+            }
+        }
+        
+        // Start selection on mouse down
+        mainMatrixContainer.addEventListener('mousedown', (e) => {
+            isSelecting = true;
+            // Get coordinates relative to container
+            const rect = mainMatrixContainer.getBoundingClientRect();
+            startX = e.clientX - rect.left;
+            startY = e.clientY - rect.top;
+            
+            // Style and position selection rectangle
+            selectionRect.style.left = `${startX}px`;
+            selectionRect.style.top = `${startY}px`;
+            selectionRect.style.width = '0px';
+            selectionRect.style.height = '0px';
+            selectionRect.style.display = 'block';
+
+            e.preventDefault();
+        });
+
+        // Update selection on mouse move
+        mainMatrixContainer.addEventListener('mousemove', (e) => {
+            if (!isSelecting) return;
+            
+            const rect = mainMatrixContainer.getBoundingClientRect();
+            const currentX = e.clientX - rect.left;
+            const currentY = e.clientY - rect.top;
+            
+            // Calculate rectangle dimensions
+            const width = Math.abs(currentX - startX);
+            const height = Math.abs(currentY - startY);
+            const newX = Math.min(currentX, startX);
+            const newY = Math.min(currentY, startY);
+
+            // Update selection rectangle
+            selectionRect.style.left = `${newX}px`;
+            selectionRect.style.top = `${newY}px`;
+            selectionRect.style.width = `${width}px`;
+            selectionRect.style.height = `${height}px`;
+
+            // Check which cells are inside selection rectangle
+            for (const cell of allCells) {
+                if (cell.dataset.isSplit === 'true') continue; // Skip already split cells
+                
+                const cellRect = cell.getBoundingClientRect();
+                const cellLeft = cell.offsetLeft;
+                const cellTop = cell.offsetTop;
+                const cellRight = cellLeft + cellRect.width;
+                const cellBottom = cellTop + cellRect.height;
+                
+                // Check for overlap
+                if (newX < cellRight && (newX + width) > cellLeft &&
+                    newY < cellBottom && (newY + height) > cellTop) {
+                    cell.classList.add('selected');
+                } else {
+                    cell.classList.remove('selected');
+                }
+            }
+        });
+
+        // End selection on mouse up
+        window.addEventListener('mouseup', () => {
+            if (!isSelecting) return;
+            isSelecting = false;
+            selectionRect.style.display = 'none';
+
+            const selectedCells = mainMatrixContainer.querySelectorAll('.cell.selected');
+            
+            if (selectedCells.length > 0) {
+                // Remove text if it's first split
+                const placeholder = document.getElementById('split-placeholder');
+                if (placeholder) placeholder.remove();
+
+                // Create new matrix from selected cells
+                createSplitMatrix(Array.from(selectedCells));
+            }
+            
+            // Mark selected cells as split in main matrix
+            selectedCells.forEach(cell => {
+                cell.classList.remove('selected');
+                cell.classList.add('split');
+                cell.dataset.isSplit = 'true';
+            });
+        });
+
+        // Create new matrix from selected cells
+        function createSplitMatrix(selectedCells) {
+            // Find bounds of selection
+            let minRow = ROWS, maxRow = -1, minCol = COLS, maxCol = -1;
+            for (const cell of selectedCells) {
+                const row = parseInt(cell.dataset.row);
+                const col = parseInt(cell.dataset.col);
+                if (row < minRow) minRow = row;
+                if (row > maxRow) maxRow = row;
+                if (col < minCol) minCol = col;
+                if (col > maxCol) maxCol = col;
+            }
+            
+            const newRows = maxRow - minRow + 1;
+            const newCols = maxCol - minCol + 1;
+
+            // Create container for new split matrix
+            const newMatrixContainer = document.createElement('div');
+            const newMatrixTitle = document.createElement('div');
+            newMatrixTitle.className = 'matrix-title';
+            newMatrixTitle.textContent = `Split Matrix (${newRows} x ${newCols})`;
+            
+            const newMatrixGrid = document.createElement('div');
+            newMatrixGrid.className = 'matrix-grid';
+            newMatrixGrid.style.gridTemplateColumns = `repeat(${newCols}, 20px)`;
+            
+            newMatrixContainer.appendChild(newMatrixTitle);
+            newMatrixContainer.appendChild(newMatrixGrid);
+            splitMatricesTarget.appendChild(newMatrixContainer);
+
+            // Create temporary grid to place cells
+            const tempGrid = Array(newRows).fill(null).map(() => Array(newCols).fill(null));
+
+            // Place selected cell into temporary grid
+            for (const cell of selectedCells) {
+                const newRow = parseInt(cell.dataset.row) - minRow;
+                const newCol = parseInt(cell.dataset.col) - minCol;
+                const newCell = cell.cloneNode();
+                newCell.classList.remove('selected', 'split');
+                tempGrid[newRow][newCol] = newCell;
+            }
+            
+            // add cells from temp grid to new matrix grid
+            for (let i = 0; i < newRows; i++) {
+                for (let j = 0; j < newCols; j++) {
+                    if (tempGrid[i][j]) {
+                        newMatrixGrid.appendChild(tempGrid[i][j]);
+                    } else {
+                        const emptyCell = document.createElement('div');
+                        emptyCell.style.width = '20px';
+                        emptyCell.style.height = '20px';
+                        emptyCell.style.visibility = 'hidden';
+                        newMatrixGrid.appendChild(emptyCell);
+                    }
+                }
+            }
+        }
+        createMainMatrix();
+
+    </script>
+</body>
+</html>
